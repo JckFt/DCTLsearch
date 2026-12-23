@@ -1,0 +1,17 @@
+name: Bug report
+description: Something does not work, or Resolve quits
+labels: [bug]
+body:
+  - type: textarea
+    attributes: {label: What happened, description: What you did, what you expected, what you got}
+    validations: {required: true}
+  - type: input
+    attributes: {label: DaVinci Resolve version and edition}
+    validations: {required: true}
+  - type: input
+    attributes: {label: macOS version and Mac model}
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: Crash report, if Resolve quit
+      description: From ResolveDebug.txt, the part after CRASH DUMP. Remove project and file names first.
