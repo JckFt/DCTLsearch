@@ -38,8 +38,9 @@ It opens a window with your folders on the left, your DCTLs on the right and a s
 | | |
 |---|---|
 | Mac | Apple silicon (Intel is not supported) |
-| DaVinci Resolve | Tested only on **Studio 21.2.2**, on one Mac |
-| Not tried | The free edition, the Edit page inspector, other Resolve versions |
+| DaVinci Resolve | **Studio** (the DCTL effect is a Studio feature). Tested only on 21.2.2, on one Mac |
+| Pages | Color; also seen working on the Edit page |
+| Not tried | Other Resolve versions |
 
 ## Install
 
