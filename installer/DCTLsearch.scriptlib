@@ -1,0 +1,9 @@
+-- DCTLsearch: loads the library into Resolve when it starts. Scripts hosts without FFI or outside Resolve do nothing.
+if not (ffi and ffi.cdef and ffi.load) then return end
+local ok, failure = pcall(function()
+    ffi.cdef[[const char *getprogname(void); int DCTLsearchAppStart(const char *);]]
+    if ffi.string(ffi.C.getprogname()) ~= "Resolve" then return end
+    local home = assert(os.getenv("HOME"))
+    ffi.load(home .. "/Library/Application Support/DCTLsearch/@LIBRARY@").DCTLsearchAppStart("")
+end)
+if not ok and print then print("DCTLsearch startup failed: " .. tostring(failure)) end
