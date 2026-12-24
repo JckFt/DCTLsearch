@@ -32,8 +32,6 @@ It opens a window with your folders on the left, your DCTLs on the right and a s
 > [!WARNING]
 > **Unofficial tool, not affiliated with or supported by Blackmagic Design.** It runs a library inside Resolve: a bug
 > in it, or a Resolve update, can make Resolve quit. Save your work, try it on a test project first, use at your own risk.
-> It does not use Blackmagic's official scripting API to choose the DCTL: it drives Resolve's own interface from
-> the inside.
 
 ## Requirements
 
