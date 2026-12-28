@@ -15,6 +15,7 @@
 #include <dlfcn.h>
 #include <map>
 #include <new>
+#include <set>
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -61,9 +62,21 @@ std::string choose(const Kept &kept, int to) {
     if (kept) key(view, Qt::Key_Return);
     return kept && combo->currentIndex() == to ? "" : "Resolve did not take the item"; }
 
-struct Entry { int index; std::string name, folder; };
+struct Entry { int index; std::string name, folder, rel; };   // rel: the path below the LUT folder
 std::vector<Entry> entries;                 // as in the drop-down, without NONE
-std::vector<std::string> folders;           // "" first = all
+std::vector<std::string> folders;           // "" first = all, then the favourites
+const std::string FAVOURITES = "\x01";       // stands for them among the folders
+std::set<std::string> favourites;           // by rel; one a line in a text file
+NSString *favouritesFile() { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/DCTLsearch/favourites.txt"]; }
+void readFavourites() {
+    favourites.clear();
+    NSString *text = [NSString stringWithContentsOfFile:favouritesFile() encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *l in [text componentsSeparatedByString:@"\n"]) if (l.length) favourites.insert(l.UTF8String); }
+void writeFavourites() {
+    NSMutableString *text = [NSMutableString string];
+    for (auto &f : favourites) [text appendFormat:@"%@\n", @(f.c_str())];
+    [NSFileManager.defaultManager createDirectoryAtPath:favouritesFile().stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    [text writeToFile:favouritesFile() atomically:YES encoding:NSUTF8StringEncoding error:nil]; }
 std::vector<int> shown;                     // indices into entries
 Kept target;                                // the drop-down the window was opened for
 
@@ -78,19 +91,19 @@ void readEntries() {
     std::sort(paths.begin(), paths.end());
     std::map<std::string, std::vector<std::string>> where;
     for (auto &p : paths) { NSString *s = @(p.c_str());
-        where[s.lastPathComponent.stringByDeletingPathExtension.UTF8String].push_back(s.stringByDeletingLastPathComponent.UTF8String); }
-    entries.clear(); folders = {""};
+        where[s.lastPathComponent.stringByDeletingPathExtension.UTF8String].push_back(p); }
+    entries.clear(); folders = {"", FAVOURITES};
     if (!target) return;
     auto combo = static_cast<QComboBox *>(target.data()); std::map<std::string, size_t> used;
     for (int i = 0; i < combo->count(); i++) {
         auto n = utf8(combo->itemText(i)); if (i == 0 && n == "NONE") continue;
         auto &list = where[n]; size_t at = used[n]++;
-        std::string folder = at < list.size() ? list[at] : "Other";
+        std::string rel = at < list.size() ? list[at] : n, folder = at < list.size() ? @(rel.c_str()).stringByDeletingLastPathComponent.UTF8String : "Other";
         NSString *f = @(folder.c_str()); if ([f isEqual:@"DCTLs"]) f = @""; else if ([f hasPrefix:@"DCTLs/"]) f = [f substringFromIndex:6];
         folder = f.length ? f.UTF8String : "(root)";
-        entries.push_back({i, n, folder});
+        entries.push_back({i, n, folder, rel});
         if (std::find(folders.begin() + 1, folders.end(), folder) == folders.end()) folders.push_back(folder); }
-    std::sort(folders.begin() + 1, folders.end(), [](const std::string &a, const std::string &b) {
+    std::sort(folders.begin() + 2, folders.end(), [](const std::string &a, const std::string &b) {
         return [@(a.c_str()) localizedStandardCompare:@(b.c_str())] == NSOrderedAscending; }); }
 }
 
@@ -105,6 +118,7 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
     NSEventModifierFlags m = e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl);
     if (!m) { [self.firstResponder keyDown:e]; return YES; }
     NSString *c = e.charactersIgnoringModifiers.lowercaseString;
+    if ([c isEqual:@"d"]) { [NSApp sendAction:NSSelectorFromString(@"favouriteSelected:") to:self.delegate from:self]; return YES; }
     SEL a = [c isEqual:@"v"] ? @selector(paste:) : [c isEqual:@"c"] ? @selector(copy:) : [c isEqual:@"x"] ? @selector(cut:) : [c isEqual:@"a"] ? @selector(selectAll:) : nil;
     if (a) { [NSApp sendAction:a to:nil from:self]; return YES; }
     if ([c isEqual:@"w"]) [self orderOut:nil];
@@ -131,7 +145,7 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
 
 // icon · name · a quiet note at the right
 @interface DSCell : NSTableCellView
-@property NSImageView *icon; @property NSTextField *title, *note; @property NSLayoutConstraint *indent;
+@property NSImageView *icon; @property NSTextField *title, *note; @property NSButton *star; @property NSLayoutConstraint *indent;
 @end
 @implementation DSCell
 - (instancetype)init {
@@ -142,13 +156,15 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
     _note.alignment = NSTextAlignmentRight;
     [_title setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh forOrientation:NSLayoutConstraintOrientationHorizontal];
     [_note setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    for (NSView *v in @[_icon, _title, _note]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:v];
+    _star = [NSButton new]; _star.bordered = NO; _star.imagePosition = NSImageOnly; _star.refusesFirstResponder = YES;
+    for (NSView *v in @[_icon, _title, _note, _star]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:v];
         [v.centerYAnchor constraintEqualToAnchor:self.centerYAnchor].active = YES; }
     _indent = [_icon.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8];
     [NSLayoutConstraint activateConstraints:@[_indent, [_icon.widthAnchor constraintEqualToConstant:18],
         [_title.leadingAnchor constraintEqualToAnchor:_icon.trailingAnchor constant:8],
         [_note.leadingAnchor constraintGreaterThanOrEqualToAnchor:_title.trailingAnchor constant:12],
-        [_note.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8]]];
+        [_note.trailingAnchor constraintEqualToAnchor:_star.leadingAnchor constant:-8], [_star.widthAnchor constraintEqualToConstant:18],
+        [_star.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-14]]];
     return self; }
 @end
 
@@ -175,7 +191,7 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
     DSFill *v = [DSFill new]; v.color = grey(31, 31, 36); _panel.contentView = v;
     DSFill *side = [DSFill new]; side.color = grey(41, 41, 46);
     DSFill *line = [DSFill new]; line.color = grey(16, 16, 19);
-    _left = [NSTableView new]; _right = [NSTableView new];
+    _left = [NSTableView new]; _right = [NSTableView new]; _panel.delegate = (id<NSWindowDelegate>)self;
     NSScrollView *l = [self list:_left rows:28], *r = [self list:_right rows:30];
     _right.action = @selector(pick);
     NSTextField *caption = [NSTextField labelWithString:@"Folders"];
@@ -193,7 +209,7 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
     [_heading.centerYAnchor constraintEqualToAnchor:_field.centerYAnchor].active = YES;
     return self; }
 - (void)open {
-    readEntries(); _field.stringValue = @""; [_left reloadData];
+    readEntries(); readFavourites(); _field.stringValue = @""; [_left reloadData];
     [_left selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO]; [_left scrollRowToVisible:0]; [self filter]; [_right scrollRowToVisible:0];
     NSWindow *main = NSApp.mainWindow;
     if (!_panel.visible) { if (main) { NSRect m = main.frame, p = _panel.frame; [_panel setFrameOrigin:NSMakePoint(NSMidX(m) - p.size.width / 2, NSMidY(m) - p.size.height / 2)]; } else [_panel center]; }
@@ -204,14 +220,15 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
     shown.clear();
     for (size_t i = 0; i < entries.size(); i++) {
         auto &e = entries[i];
-        if (!folder.empty() && e.folder != folder && e.folder.rfind(folder + "/", 0) != 0) continue;   // with its subfolders
+        if (folder == FAVOURITES) { if (!favourites.count(e.rel)) continue; }
+        else if (!folder.empty() && e.folder != folder && e.folder.rfind(folder + "/", 0) != 0) continue;   // with its subfolders
         NSString *text = [NSString stringWithFormat:@"%s %s", e.name.c_str(), e.folder.c_str()];
         BOOL all = YES; for (NSString *w in words) if (w.length && ![text localizedStandardContainsString:w]) all = NO;
         if (all) shown.push_back(int(i)); }
     [_right deselectAll:nil]; [_right reloadData];
     if (_field.stringValue.length && !shown.empty()) [_right selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
-    _heading.stringValue = folder.empty() ? @"All DCTLs" : @(folder.c_str()).lastPathComponent;
-    _status.stringValue = [NSString stringWithFormat:@"%zu DCTLs   ·   ↩ apply   ·   esc close", shown.size()]; }
+    _heading.stringValue = folder.empty() ? @"All DCTLs" : folder == FAVOURITES ? @"Favourites" : @(folder.c_str()).lastPathComponent;
+    _status.stringValue = [NSString stringWithFormat:@"%zu DCTLs   ·   ↩ apply   ·   ⌘D favourite   ·   esc close", shown.size()]; }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t { return t == _left ? folders.size() : shown.size(); }
 - (NSTableRowView *)tableView:(NSTableView *)t rowViewForRow:(NSInteger)row { return [DSRow new]; }
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)c row:(NSInteger)row {
@@ -221,23 +238,31 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
     if (t == _left) {
         indent = 16;
         if (!row) { symbol = @"square.grid.2x2"; title = @"All"; }
+        else if (folders[row] == FAVOURITES) { symbol = @"star.fill"; title = @"Favourites"; }
         else {
             symbol = @"folder"; title = @(folders[row].c_str());
             // A subfolder of a folder that is listed too: its own name, set in.
             std::string parent = folders[row];
             for (auto cut = parent.rfind('/'); cut != std::string::npos; cut = parent.rfind('/')) { parent.resize(cut);
                 if (std::find(folders.begin() + 1, folders.end(), parent) != folders.end()) { title = @(folders[row].substr(cut + 1).c_str()); indent = 34; break; } } }
-        tint = grey(130, 170, 230); }
+        tint = row == 1 ? grey(232, 184, 72) : grey(130, 170, 230); }
     else {
         auto &e = entries[shown[row]]; indent = 18;
         BOOL current = target && static_cast<QComboBox *>(target.data())->currentIndex() == e.index;
         symbol = current ? @"checkmark" : @"camera.filters"; title = @(e.name.c_str());
         if (current) tint = grey(232, 92, 82);
         if ([title hasPrefix:@"=="]) ink = NSColor.secondaryLabelColor;
-        if (_left.selectedRow <= 0 || _field.stringValue.length) note = @(e.folder.c_str()); }
+        if (_left.selectedRow <= 1 || _field.stringValue.length) note = @(e.folder.c_str()); }
     cell.icon.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
     cell.icon.contentTintColor = tint; cell.title.stringValue = title; cell.title.textColor = ink; cell.note.stringValue = note;
     cell.indent.constant = indent; cell.toolTip = title;
+    cell.star.hidden = t == _left;
+    if (t != _left) {
+        BOOL starred = favourites.count(entries[shown[row]].rel);
+        cell.star.image = [NSImage imageWithSystemSymbolName:starred ? @"star.fill" : @"star" accessibilityDescription:@"Favourite"];
+        cell.star.contentTintColor = starred ? grey(232, 184, 72) : NSColor.tertiaryLabelColor;
+        cell.star.toolTip = starred ? @"Remove from Favourites" : @"Add to Favourites";
+        cell.star.target = self; cell.star.action = @selector(star:); }
     return cell; }
 - (void)tableViewSelectionDidChange:(NSNotification *)n { if (n.object == _left) { [self filter]; [_right scrollRowToVisible:0]; } }
 - (void)controlTextDidChange:(NSNotification *)n { [self filter]; }
@@ -251,6 +276,16 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
     if (command == @selector(insertNewline:)) { [self take:_right.selectedRow]; return YES; }
     if (command == @selector(cancelOperation:)) { [_panel orderOut:nil]; return YES; }
     return NO; }
+- (void)star:(NSButton *)sender { [self toggle:[_right rowForView:sender]]; }
+- (void)toggle:(NSInteger)row {
+    if (row < 0 || row >= (NSInteger)shown.size()) return;
+    auto rel = entries[shown[row]].rel;
+    if (!favourites.erase(rel)) favourites.insert(rel);
+    writeFavourites();
+    // The list stays where it is; only in the favourites does a row leave it.
+    if (_left.selectedRow == 1) [self filter];
+    else [_right reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:row] columnIndexes:[NSIndexSet indexSetWithIndex:0]]; }
+- (void)favouriteSelected:(id)sender { [self toggle:_right.selectedRow]; }
 - (void)pick { [self take:_right.clickedRow]; }
 - (void)take:(NSInteger)row {
     if (row < 0 || row >= (NSInteger)shown.size()) return;
@@ -377,6 +412,7 @@ std::string answer(const std::string &request) {
             [NSApp sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
                 windowNumber:window.panel.windowNumber context:nil characters:c charactersIgnoringModifiers:c isARepeat:NO keyCode:code]]; }
         return "ok"; }
+    if (verb == "star") { [window toggle:atoi(arg.c_str())]; return "ok favourites=" + std::to_string(favourites.size()); }
     if (verb == "folder") { NSInteger i = atoi(arg.c_str()); [window.left selectRowIndexes:[NSIndexSet indexSetWithIndex:i] byExtendingSelection:NO]; return "ok"; }
     if (verb == "shot") { NSView *v = window.panel.contentView; NSBitmapImageRep *r = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
         [v cacheDisplayInRect:v.bounds toBitmapImageRep:r];
