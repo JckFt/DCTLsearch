@@ -222,7 +222,7 @@ static NSColor *grey(int r, int g, int b) { return [NSColor colorWithSRGBRed:r /
         auto &e = entries[i];
         if (folder == FAVOURITES) { if (!favourites.count(e.rel)) continue; }
         else if (!folder.empty() && e.folder != folder && e.folder.rfind(folder + "/", 0) != 0) continue;   // with its subfolders
-        NSString *text = [NSString stringWithFormat:@"%s %s", e.name.c_str(), e.folder.c_str()];
+        NSString *text = [NSString stringWithFormat:@"%@ %@", @(e.name.c_str()), @(e.folder.c_str())];
         BOOL all = YES; for (NSString *w in words) if (w.length && ![text localizedStandardContainsString:w]) all = NO;
         if (all) shown.push_back(int(i)); }
     [_right deselectAll:nil]; [_right reloadData];
