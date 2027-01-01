@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 (2027-01-01)
+
+- Fixed: the search did not find names written with accented letters
+
 ## 1.1 (2026-12-28)
 
 - Favourites: star a DCTL (click or ⌘D) and find it under **Favourites**

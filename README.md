@@ -45,7 +45,7 @@ It opens a window with your folders on the left, your DCTLs on the right and a s
 
 ## Install
 
-1. Download `DCTLsearch-1.1.zip` from [Releases](../../releases/latest) and unzip it.
+1. Download `DCTLsearch-1.1.1.zip` from [Releases](../../releases/latest) and unzip it.
 2. Quit Resolve, then open **Install DCTLsearch** and press **Install**.
 3. The app is not notarized by Apple, so macOS blocks it the first time. To allow it, open
    **System Settings › Privacy & Security** and press **Open Anyway**. Do this only if you trust the download;
